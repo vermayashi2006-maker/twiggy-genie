@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: twiggy-genie
+    runtime: node
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    envVars:
+      - {key: NODE_VERSION, value: "22.24.0"}
+      - {key: TRUST_PROXY, value: "1"}
+      - {key: DATABASE_URL, sync: false}
+      - {key: GROQ_API_KEY, sync: false}
