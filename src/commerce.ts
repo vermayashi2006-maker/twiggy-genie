@@ -3,17 +3,33 @@ import type { Db } from './db.ts';
 import { HttpError } from './errors.ts';
 import { violations } from './safety.ts';
 
-const fee = (subtotal: number) => {
+export const fee = (subtotal: number) => {
   const free = Number(process.env.FREE_DELIVERY_ABOVE ?? 0);
   return free > 0 && subtotal >= free ? 0 : Number(process.env.DELIVERY_FEE ?? 30);
 };
-const HIGH_VALUE = 2000, STEP = () => Number(process.env.SIM_STEP_SECONDS ?? 30);
+export const HIGH_VALUE = 2000, STEP = () => Number(process.env.SIM_STEP_SECONDS ?? 30);
 const STATUS = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'];
 const fail = (msg: string, status = 422): never => { throw new HttpError(status, msg); };
-const user = async (db: Db, id: string) => (await db.query('select * from users where id=$1', [id]))[0] ?? fail('unauthorized', 401);
+const RANK = { nonveg: 0, eggetarian: 1, veg: 2, jain: 3 } as Record<string, number>;
+/** Profile tightened by limits the person stated in chat. Every tool reads the user through this. */
+export async function user(db: Db, id: string) {
+  const [u] = await db.query('select * from users where id=$1', [id]);
+  if (!u) fail('unauthorized', 401);
+  const [k] = await db.query('select * from constraints where user_id=$1', [id]);
+  if (!k) return u;
+  return { ...u, allergens: [...new Set([...u.allergens, ...k.allergens])], diet: k.diet && RANK[k.diet] > RANK[u.diet] ? k.diet : u.diet,
+    budget: Math.min(u.budget, k.budget ?? u.budget) };
+}
+// Serialises one user's cart changes. Valid for a single server instance.
+const queues = new Map<string, Promise<unknown>>();
+export function locked<T>(uid: string, work: () => Promise<T>): Promise<T> {
+  const next = (queues.get(uid) ?? Promise.resolve()).then(work, work);
+  queues.set(uid, next.catch(() => {}));
+  return next;
+}
 
 /** Saved coordinates, else the city's mean restaurant position. Straight line at 20 km/h. */
-async function travel(db: Db, u: { city: string; lat: number | null; lng: number | null }) {
+export async function travel(db: Db, u: { city: string; lat: number | null; lng: number | null }) {
   const [mean] = await db.query('select avg(lat) lat, avg(lng) lng from restaurants where lower(city)=lower($1)', [u.city]);
   const c = u.lat != null && mean.lat != null ? u : mean;
   return (r: { lat: number; lng: number }) => c.lat == null ? fail('city not served') :
@@ -61,7 +77,8 @@ export async function view(db: Db, uid: string) {
 }
 
 /** Positive quantity adds, negative removes. */
-export async function add(db: Db, uid: string, dish_id: string, quantity: number) {
+export const add = (db: Db, uid: string, dish_id: string, quantity: number) => locked(uid, () => addNow(db, uid, dish_id, quantity));
+async function addNow(db: Db, uid: string, dish_id: string, quantity: number) {
   const u = await user(db, uid);
   const [d] = await db.query('select d.*, r.is_open, r.city from dishes d join restaurants r on r.id=d.restaurant_id where d.id=$1', [dish_id]);
   if (!d) fail('dish not found', 404);
@@ -100,13 +117,15 @@ export async function preview(db: Db, uid: string) {
   return { ...cart, confirmation_id: id, requires_high_value_confirmation: cart.total > HIGH_VALUE };
 }
 
-export async function place(db: Db, uid: string, confirmation_id: string, confirm_over_budget = false) {
+export function place(db: Db, uid: string, confirmation_id: string) {
+  return locked(uid, () => placeNow(db, uid, confirmation_id));
+}
+async function placeNow(db: Db, uid: string, confirmation_id: string) {
   const [c] = await db.query('select * from confirmations where id::text=$1 and user_id=$2 and used_at is null and expires_at>now()', [confirmation_id, uid]);
   if (!c) fail('invalid or expired confirmation_id; call preview_order');
   const { cart, snapshot } = await checked(db, uid);
   if (snapshot !== c.snapshot) fail('cart or profile changed; call preview_order again');
-  if (cart.total > HIGH_VALUE && !c.approved_at) fail('total exceeds ₹2000: the user must approve this confirmation_id with their password in the app');
-  if (cart.over_budget && !confirm_over_budget) fail('total exceeds budget: ask the user, then set confirm_over_budget');
+  if ((cart.total > HIGH_VALUE || cart.over_budget) && !c.approved_at) fail('total is above ₹2000 or your budget: the user must approve this confirmation_id with their password in the app');
   const id = randomUUID();
   // One statement, so a confirmation can be consumed only once.
   const made = await db.query(`with c as (update confirmations set used_at=now() where id=$1 and used_at is null returning user_id),
@@ -149,4 +168,34 @@ export async function favourites(db: Db, uid: string, restaurant_id?: string, on
     else await db.query('delete from favourites where user_id=$1 and restaurant_id=$2', [uid, restaurant_id]);
   }
   return db.query('select r.id, r.name, r.cuisine, r.rating from favourites f join restaurants r on r.id=f.restaurant_id where f.user_id=$1 order by r.name', [uid]);
+}
+
+/** Dish-level search. Same safety rules and open/city filters as restaurant search. */
+export async function searchDishes(db: Db, uid: string, f: { q?: string; cuisine?: string; max_price?: number }) {
+  const u = await user(db, uid), minutes = await travel(db, u);
+  const rows = await db.query(`select d.*, r.name rname, r.cuisine, r.lat, r.lng from dishes d join restaurants r on r.id=d.restaurant_id
+    where r.is_open and lower(r.city)=lower($1) and ($2::text is null or d.name ilike '%'||$2||'%') and ($3::text is null or lower(r.cuisine)=lower($3))
+    and ($4::int is null or d.price<=$4) order by d.rating desc, d.id limit 400`, [u.city, f.q ?? null, f.cuisine ?? null, f.max_price ?? null]);
+  return rows.filter(d => !violations(u, d).length).slice(0, 30).map(d => ({ id: d.id, name: d.name, price: d.price, restaurant_id: d.restaurant_id,
+    restaurant: d.rname as string, veg_type: d.veg_type, jain_friendly: d.jain_friendly, spice_level: d.spice_level, allergens: d.allergens, eta_minutes: d.prep_minutes + minutes(d) }));
+}
+
+/** Preferences the person chose to save. They shape suggestions, never permission to order. */
+export async function preferences(db: Db, uid: string, op: { add?: string; remove?: string } = {}) {
+  if (op.add !== undefined) {
+    const text = op.add.replace(/[\u0000-\u001f]/g, ' ').trim();
+    if (!text || text.length > 100) fail('preference must be 1-100 characters', 400);
+    const [n] = await db.query('select count(*)::int n from preferences where user_id=$1', [uid]);
+    if (n.n >= 30) fail('preference limit is 30', 400);
+    await db.query('insert into preferences(id,user_id,text) values($1,$2,$3)', [randomUUID(), uid, text]);
+  }
+  if (op.remove) await db.query('delete from preferences where id::text=$1 and user_id=$2', [op.remove, uid]);
+  return db.query('select id, text from preferences where user_id=$1 order by created_at', [uid]);
+}
+
+/** Events come from real order state, newest first. Nothing is stored or invented. */
+export async function notifications(db: Db, uid: string) {
+  const MSG: Record<string, string> = { PLACED: 'Order placed', ACCEPTED: 'Restaurant accepted your order', PREPARING: 'Your food is being prepared',
+    OUT_FOR_DELIVERY: 'Your order is out for delivery', DELIVERED: 'Your order was delivered', CANCELLED: 'Your order was cancelled' };
+  return (await orders(db, uid)).slice(0, 10).map(o => ({ order_id: o.order_id, status: o.status, message: MSG[o.status], created_at: o.created_at }));
 }

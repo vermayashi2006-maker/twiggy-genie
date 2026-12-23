@@ -2,13 +2,15 @@ import http from 'node:http';
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { Db } from './db.ts';
-import { normalizeAllergen } from './safety.ts';
+import { expandAllergen } from './safety.ts';
 import { HttpError } from './errors.ts';
 import { handleMcp } from './mcp.ts';
 import { tools } from './tools.ts';
 import { groq, genie, type Model } from './agent.ts';
 import { readFileSync } from 'node:fs';
-import { favourites, orders, approve } from './commerce.ts';
+import { recommend } from './recommend.ts';
+import * as groups from './groups.ts';
+import { notifications, preferences, searchDishes, favourites, orders, approve } from './commerce.ts';
 import { z } from 'zod';
 
 const kdf = promisify(scrypt) as (p: string, s: string, n: number) => Promise<Buffer>;
@@ -16,15 +18,18 @@ const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const check: (ok: unknown, msg: string) => asserts ok = (ok, msg) => { if (!ok) throw new HttpError(400, msg); };
 const text = (v: unknown, max = 200): v is string => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
 
+const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'];
+
 function profile(b: any) {
   check(['veg', 'jain', 'eggetarian', 'nonveg'].includes(b.diet), 'invalid diet');
   check(Array.isArray(b.allergens) && b.allergens.length <= 20 && b.allergens.every((a: unknown) => text(a, 40)), 'invalid allergens');
-  check(text(b.city, 60), 'invalid city');
+  const city = CITIES.find(c => c.toLowerCase() === String(b.city ?? '').trim().toLowerCase());
+  check(city, `city must be one of: ${CITIES.join(', ')}`);
   check(Number.isInteger(b.budget) && b.budget > 0 && b.budget <= 1_000_000, 'invalid budget');
   check(b.address === undefined || b.address === '' || text(b.address, 300), 'invalid address');
   const pin = b.lat != null || b.lng != null;
   check(!pin || (Number.isFinite(b.lat) && Math.abs(b.lat) <= 90 && Number.isFinite(b.lng) && Math.abs(b.lng) <= 180), 'invalid coordinates');
-  return [b.city.trim(), b.address ?? '', b.diet, [...new Set(b.allergens.map(normalizeAllergen))], b.budget, pin ? b.lat : null, pin ? b.lng : null] as unknown[];
+  return [city, b.address ?? '', b.diet, [...new Set(b.allergens.flatMap(expandAllergen))], b.budget, pin ? b.lat : null, pin ? b.lng : null] as unknown[];
 }
 
 async function issueToken(db: Db, userId: string) {
@@ -70,6 +75,43 @@ export function createServer(db: Db, limit = Number(process.env.RATE_LIMIT ?? 30
       check(args.success, 'invalid arguments');
       return tools[tool].run(db, id, args.data);
     }
+    if (key === 'POST /api/auth/logout') {
+      await authenticate(db, req.headers.authorization);
+      await db.query('delete from sessions where token_hash=$1', [sha(req.headers.authorization!.split(' ')[1])]);
+      return { ok: true };
+    }
+    if (key === 'POST /api/constraints/clear') {
+      await db.query('delete from constraints where user_id=$1', [await authenticate(db, req.headers.authorization)]);
+      return { ok: true };
+    }
+    if (key === 'GET /health') { await db.query('select 1'); return { ok: true }; }
+    if (key === 'GET /api/dishes') {
+      const q = new URL(req.url!, 'http://x').searchParams, price = Number(q.get('max_price')) || undefined;
+      return searchDishes(db, await authenticate(db, req.headers.authorization), { q: q.get('q')?.slice(0, 60) || undefined, cuisine: q.get('cuisine')?.slice(0, 40) || undefined, max_price: price });
+    }
+    if (path === '/api/preferences' && ['GET', 'POST'].includes(req.method!)) {
+      const b = req.method === 'POST' ? await body(req) : {};
+      check(b.add === undefined || typeof b.add === 'string', 'invalid preference');
+      check(b.remove === undefined || typeof b.remove === 'string', 'invalid id');
+      return preferences(db, await authenticate(db, req.headers.authorization), b);
+    }
+    if (key === 'GET /api/notifications') return notifications(db, await authenticate(db, req.headers.authorization));
+    const gm = /^\/api\/groups(?:\/([0-9a-f-]{36}))?(?:\/([a-z]+))?$/.exec(path);
+    if (gm || key === 'POST /api/groups/join') {
+      const id = await authenticate(db, req.headers.authorization), b = req.method === 'POST' ? await body(req) : {};
+      if (key === 'POST /api/groups/join') { check(text(b.token, 100) && text(b.name, 40), 'token and name required'); return groups.join(db, id, b.token, b.name); }
+      const [, gid, act] = gm!;
+      if (key === 'POST /api/groups') { check(text(b.restaurant_id, 20) && text(b.name, 40), 'restaurant_id and name required'); return groups.create(db, id, b.restaurant_id, b.name); }
+      if (gid && req.method === 'GET' && !act) return groups.view(db, gid, id);
+      if (gid && req.method === 'POST') {
+        if (act === 'items') { check(text(b.dish_id, 20) && Number.isInteger(b.quantity) && Math.abs(b.quantity) <= 20, 'dish_id and quantity required'); return groups.setItem(db, id, gid, b.dish_id, b.quantity); }
+        if (act === 'leave') return groups.leave(db, id, gid);
+        if (act === 'close') return groups.close(db, id, gid);
+        if (act === 'preview') return groups.preview(db, id, gid);
+        if (act === 'place') { check(text(b.confirmation_id, 60), 'confirmation_id required'); return groups.place(db, id, gid, b.confirmation_id); }
+      }
+    }
+    if (key === 'GET /api/recommendations') return recommend(db, await authenticate(db, req.headers.authorization));
     if (key === 'GET /api/orders') return orders(db, await authenticate(db, req.headers.authorization));
     if (path === '/api/favourites') {
       const id = await authenticate(db, req.headers.authorization);
@@ -119,12 +161,19 @@ export function createServer(db: Db, limit = Number(process.env.RATE_LIMIT ?? 30
   }
 
   return http.createServer(async (req, res) => {
+    res.setHeader('x-content-type-options', 'nosniff'); res.setHeader('x-frame-options', 'DENY'); res.setHeader('referrer-policy', 'no-referrer');
+    const origin = process.env.CORS_ORIGIN; // only for a frontend on another origin
+    if (origin) {
+      res.setHeader('access-control-allow-origin', origin); res.setHeader('access-control-allow-headers', 'authorization, content-type'); res.setHeader('vary', 'origin');
+      if (req.method === 'OPTIONS') return void res.writeHead(204).end();
+    }
     let status = 200, out: unknown;
     try {
       const asset = req.method === 'GET' && ({ '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'] } as Record<string, string[]>)[req.url!.split('?')[0]];
       if (asset) return res.writeHead(200, { 'content-type': `${asset[1]}; charset=utf-8`, 'content-security-policy': "default-src 'self'" })
         .end(readFileSync(new URL(`../web/${asset[0]}`, import.meta.url)));
       if (req.url?.split('?')[0] === '/mcp') {
+        throttle(req);
         const uid = await authenticate(db, req.headers.authorization);
         if (req.method !== 'POST') throw new HttpError(405, 'method not allowed');
         return await handleMcp(db, uid, req, res, await body(req));
@@ -134,9 +183,11 @@ export function createServer(db: Db, limit = Number(process.env.RATE_LIMIT ?? 30
         throttle(req);
         const { message } = await body(req);
         check(text(message, 1000), 'message required');
-        res.writeHead(200, { 'content-type': 'application/x-ndjson' });
-        const send = (e: unknown) => res.write(JSON.stringify(e) + '\n');
-        try { await genie(db, uid, message, model, send); }
+        res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+        const stop = new AbortController();
+        res.on('close', () => { if (!res.writableEnded) stop.abort(); });
+        const send = (e: unknown) => { if (!res.destroyed && !res.writableEnded) res.write(JSON.stringify(e) + '\n'); };
+        try { await genie(db, uid, message, model, send, AbortSignal.any([stop.signal, AbortSignal.timeout(120_000)])); }
         catch (e) {
           if (!(e instanceof HttpError)) console.error(e);
           send({ type: 'error', error: e instanceof HttpError ? e.message : 'internal error' });

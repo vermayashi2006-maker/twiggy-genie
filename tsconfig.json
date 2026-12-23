@@ -1,1 +1,1 @@
-{"compilerOptions":{"target":"es2022","module":"nodenext","strict":true,"noEmit":true,"allowImportingTsExtensions":true,"types":["node"],"skipLibCheck":true},"include":["src","test","eval"]}
+{"compilerOptions":{"target":"es2022","lib":["es2024"],"module":"nodenext","strict":true,"noEmit":true,"allowImportingTsExtensions":true,"types":["node"],"skipLibCheck":true},"include":["src","test","eval","scripts"]}

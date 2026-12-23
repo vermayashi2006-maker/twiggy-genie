@@ -22,3 +22,5 @@ alter table users add column if not exists lat float8;
 alter table users add column if not exists lng float8;
 alter table confirmations add column if not exists approved_at timestamptz;
 create table if not exists favourites(user_id uuid references users(id) on delete cascade, restaurant_id text references restaurants(id), primary key(user_id,restaurant_id));
+create table if not exists constraints(user_id uuid primary key references users(id) on delete cascade, allergens text[] not null, diet text, budget int);
+create table if not exists preferences(id uuid primary key, user_id uuid not null references users(id) on delete cascade, text text not null, created_at timestamptz not null default now());

@@ -24,12 +24,12 @@ const card = (...k) => h('div', { class: 'card' }, ...k);
 const title = (t, sub) => [h('h1', {}, t), sub && h('small', {}, sub)];
 
 function preview(p) {
-  const pass = p.requires_high_value_confirmation && h('input', { type: 'password', placeholder: 'Password (order above ₹2000)' });
+  const pass = (p.requires_high_value_confirmation || p.over_budget) && h('input', { type: 'password', placeholder: 'Password to approve' });
   const box = card(h('h3', {}, 'Review your order'), lines(p), h('small', {}, `Deliver to: ${p.address} · about ${p.eta_minutes} min`),
     p.over_budget && h('b', {}, 'This is above your default budget. '), pass,
     btn('Confirm order', async () => {
       if (pass) await api('/api/confirmations/approve', { confirmation_id: p.confirmation_id, password: pass.value });
-      const o = await tool('place_order', { confirmation_id: p.confirmation_id, confirm_over_budget: p.over_budget });
+      const o = await tool('place_order', { confirmation_id: p.confirmation_id });
       box.replaceChildren(h('b', {}, `Order placed: ${o.status}`), h('a', { href: '#history' }, ' Track it'));
       drawCart();
     }, 'go'));
@@ -74,30 +74,89 @@ async function finder(heading) {
 }
 
 const log = h('div');
+async function recoBox() {
+  const r = await api('/api/recommendations');
+  return h('div', {}, h('h2', {}, 'Picked for you'), h('small', {}, `Suggestions for ${r.meal}. ${r.weather.used ? `Weather: ${Math.round(r.weather.temp_c)}°C.` : r.weather.note}`),
+    h('div', { class: 'grid' }, r.items.length ? r.items.map(d => card(h('b', {}, d.name), h('small', {}, `${d.restaurant} · ₹${d.price}`), h('ul', {}, d.reasons.map(x => h('li', {}, x))),
+      btn('Add', async () => { await tool('add_to_cart', { dish_id: d.dish_id }); await drawCart(); }, 'go'))) : [h('p', {}, 'Nothing fits your limits right now.')]));
+}
+
+async function dishFinder() {
+  const out = h('div', { class: 'grid' }), q = h('input', { placeholder: 'Search dishes, e.g. biryani' }), price = h('input', { type: 'number', min: 1, placeholder: 'Max price ₹' });
+  const run = async () => {
+    const dishes = await api(`/api/dishes?q=${encodeURIComponent(q.value)}&max_price=${+price.value || ''}`);
+    out.replaceChildren(...(dishes.length ? dishes.map(d => card(h('b', {}, d.name), h('small', {}, `${d.restaurant} · ₹${d.price} · spice ${d.spice_level}/5 · ${d.eta_minutes} min`),
+      h('small', {}, d.allergens.length ? `Contains: ${d.allergens.join(', ')}` : 'No listed allergens'),
+      btn('Add', async () => { await tool('add_to_cart', { dish_id: d.id }); await drawCart(); }, 'go'))) : [h('p', {}, 'No matching dishes.')]));
+  };
+  await run();
+  return h('div', {}, h('form', { onsubmit: e => { e.preventDefault(); run().catch(x => alert(x.message)); } }, q, price, h('button', { class: 'go' }, 'Find dishes')), out);
+}
+
+async function prefsBox() {
+  const list = h('div'), input = h('input', { placeholder: 'e.g. I like South Indian breakfast', maxlength: 100 });
+  const draw = items => list.replaceChildren(...(items.length ? items.map(p => h('div', {}, p.text, ' ', btn('Remove', async () => draw(await api('/api/preferences', { remove: p.id }))))) : [h('small', {}, 'Nothing saved. Genie only uses what you add here.')]));
+  draw(await api('/api/preferences'));
+  return card(h('h3', {}, 'Saved food preferences'), h('small', {}, 'Used for suggestions only. Allergens and diet always win, and nothing is ordered without your confirmation.'), list,
+    h('form', { onsubmit: async e => { e.preventDefault(); if (input.value.trim()) { draw(await api('/api/preferences', { add: input.value })); input.value = ''; } } }, input, h('button', {}, 'Save')));
+}
+
+let stopGenie = null, speakOn = false;
+const hearing = window.SpeechRecognition || window.webkitSpeechRecognition;
+const say = (text, lang) => { // spoken output is optional and never counts as confirmation
+  if (!speakOn || !window.speechSynthesis || !text) return;
+  const u = new SpeechSynthesisUtterance(text); u.lang = lang; speechSynthesis.speak(u);
+};
+const spokenPreview = p => `Your order is ${p.items.map(i => `${i.quantity} ${i.name}`).join(', ')}, total ${p.total} rupees. To place it, press the Confirm button on the screen. Saying yes does not place an order.`;
+const VOICE_ERRORS = { 'not-allowed': 'Microphone permission was denied. Allow it in the browser settings, or type instead.', 'service-not-allowed': 'Voice input is blocked in this browser. Type instead.',
+  'no-speech': 'I did not hear anything. Try again.', 'audio-capture': 'No microphone was found.', network: 'Speech recognition needs an internet connection.', aborted: '' };
+
 function genie() {
   const input = h('input', { placeholder: 'Something spicy under ₹300…', maxlength: 1000 }), send = h('button', { class: 'go' }, 'Ask Genie');
-  return [title('Genie', 'Genie fills your cart. Only you can place the order.'), log, h('form', { onsubmit: async e => {
+  const stop = h('button', { type: 'button', hidden: '' }, 'Stop');
+  const note = h('small', { id: 'voice-note' }), lang = h('select', { 'aria-label': 'Voice language' }, h('option', { value: 'en-IN' }, 'English / Hinglish'), h('option', { value: 'hi-IN' }, 'हिन्दी'));
+  const mic = h('button', { type: 'button', id: 'mic' }, '🎤 Speak'), aloud = h('input', { type: 'checkbox', id: 'aloud' });
+  aloud.checked = speakOn;
+  aloud.addEventListener('change', () => { speakOn = aloud.checked; if (!speakOn) window.speechSynthesis?.cancel(); });
+  let rec = null;
+  if (!hearing) { mic.disabled = true; note.textContent = 'Voice input is not supported in this browser (try Chrome or Edge). You can still type.'; }
+  mic.addEventListener('click', () => {
+    if (rec) return rec.stop();
+    let failed = false;
+    rec = new hearing(); rec.lang = lang.value; rec.interimResults = true; rec.continuous = false;
+    rec.onresult = e => { input.value = [...e.results].map(r => r[0].transcript).join(' '); };
+    rec.onerror = e => { failed = true; note.textContent = VOICE_ERRORS[e.error] ?? `Voice input failed (${e.error}). You can type instead.`; };
+    rec.onend = () => { rec = null; mic.textContent = '🎤 Speak'; if (!failed) { note.textContent = input.value ? 'Check the text, fix it if needed, then press Ask Genie. Nothing is sent automatically.' : 'Nothing was recognised.'; input.focus(); } };
+    try { rec.start(); mic.textContent = '■ Stop listening'; note.textContent = 'Listening…'; } catch { rec = null; note.textContent = 'Could not start the microphone. Type instead.'; }
+  });
+  stop.addEventListener('click', () => stopGenie?.abort());
+  return [title('Genie', 'Genie fills your cart. Only you can place the order.'), btn('Clear limits set in chat', () => api('/api/constraints/clear', {})), h('div', {}, mic, ' ', lang, ' ', h('label', {}, aloud, ' Read replies aloud'), ' ', btn('Silence', () => window.speechSynthesis?.cancel()), note), log, h('form', { onsubmit: async e => {
     e.preventDefault();
     const message = input.value.trim();
     if (!message || send.disabled) return;
-    input.value = ''; send.disabled = true;
+    window.speechSynthesis?.cancel(); input.value = ''; send.disabled = true; stop.hidden = false;
     log.append(h('div', { class: 'card msg me' }, message));
+    let live = null; // the bubble currently filling with streamed text
     const show = ev => {
-      if (ev.type === 'text') log.append(h('div', { class: 'card msg' }, ev.text));
+      if (ev.type === 'delta') { live ??= log.appendChild(h('div', { class: 'card msg' })); live.append(ev.text); }
+      if (ev.type === 'text') { say(ev.text, lang.value); if (live) live.textContent = ev.text; else log.append(h('div', { class: 'card msg' }, ev.text)); live = null; }
       if (ev.type === 'error') log.append(card(ev.error));
-      if (ev.type === 'tool') { log.append(h('small', {}, `${ev.ok ? '✓' : '✗'} ${ev.name.replaceAll('_', ' ')}${ev.ok ? '' : `: ${ev.result}`}`)); if (ev.ok && ev.name === 'preview_order') log.append(preview(ev.result)); }
+      if (ev.type === 'tool') { log.append(h('small', {}, `${ev.ok ? '✓' : '✗'} ${ev.name.replaceAll('_', ' ')}${ev.ok ? '' : `: ${ev.result}`}`)); if (ev.ok && ev.name === 'preview_order') { log.append(preview(ev.result)); say(spokenPreview(ev.result), lang.value); } if (ev.ok && ev.name.endsWith('cart')) drawCart(); }
     };
+    stopGenie = new AbortController();
     try {
-      const reader = (await raw('/api/genie', { message })).body.pipeThrough(new TextDecoderStream()).getReader();
+      const r = await fetch('/api/genie', { method: 'POST', body: JSON.stringify({ message }), signal: stopGenie.signal, headers: { authorization: `Bearer ${token()}` } });
+      if (!r.ok) throw new Error((await r.json()).error);
+      const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
       for (let buf = '';;) {
         const { value, done } = await reader.read();
         if (done) break;
         const parts = (buf + value).split('\n'); buf = parts.pop();
-        parts.forEach(l => show(JSON.parse(l)));
+        parts.filter(Boolean).forEach(l => show(JSON.parse(l)));
       }
-    } catch (x) { log.append(card(x.message)); }
-    send.disabled = false; drawCart();
-  } }, input, send)];
+    } catch (x) { log.append(card(x.name === 'AbortError' ? 'Stopped.' : x.message)); }
+    stopGenie = null; send.disabled = false; stop.hidden = true; drawCart();
+  } }, input, send, stop)];
 }
 
 function profileForm(p, mode) {
@@ -119,34 +178,78 @@ function profileForm(p, mode) {
     h('button', { class: 'go' }, mode === 'signup' ? 'Create account' : 'Save'));
 }
 
-const orderList = async bills => (await api('/api/orders')).map(o => card(h('b', {}, `${o.status} · ₹${o.total}`), h('small', {}, `${new Date(o.created_at).toLocaleString()} · ${o.restaurant_id}`),
+function groupPreview(gid, p) {
+  const pass = p.requires_approval && h('input', { type: 'password', placeholder: 'Host password to approve' });
+  const box = card(h('h3', {}, 'Review group order'), lines({ ...p, items: p.items.map(i => ({ ...i, name: `${i.name} (${i.ordered_by})` })) }), h('small', {}, `Deliver to: ${p.address} · about ${p.eta_minutes} min`), pass,
+    btn('Confirm group order', async () => {
+      if (pass) await api('/api/confirmations/approve', { confirmation_id: p.confirmation_id, password: pass.value });
+      const o = await api(`/api/groups/${gid}/place`, { confirmation_id: p.confirmation_id });
+      box.replaceChildren(h('b', {}, `Order placed: ${o.status}`), h('a', { href: `#order/${o.order_id}` }, ' Track it'));
+    }, 'go'));
+  return box;
+}
+const STAGES = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'];
+const orderList = async bills => (await api('/api/orders')).map(o => card(h('b', {}, `${o.status} · ₹${o.total} `), h('a', { href: `#order/${o.order_id}` }, 'Details'), h('small', {}, `${new Date(o.created_at).toLocaleString()} · ${o.restaurant_id}`),
   o.items.map(i => h('div', {}, `${i.quantity} × ${i.name} ₹${i.quantity * i.unit_price}`)),
+  !bills && h('small', {}, o.status === 'CANCELLED' ? '✕ CANCELLED' : STAGES.map(s => `${s === o.status ? '●' : '○'} ${s.replaceAll('_', ' ')}`).join('  ')),
   bills ? h('small', {}, `Delivery ₹${o.total - o.items.reduce((s, i) => s + i.quantity * i.unit_price, 0)} · No payment collected (demo)`)
     : ['PLACED', 'ACCEPTED'].includes(o.status) && btn('Cancel order', async () => { await tool('cancel_order', { order_id: o.order_id }); render(); })));
 
 const pages = {
-  dashboard: async () => [title('What are you craving today?'), h('p', {}, h('a', { href: '#genie' }, 'Tell Genie →')), await finder('Recommended for you')],
-  genie, explore: () => finder('Explore food'), categories: () => finder('Categories'),
+  dashboard: async () => [title('What are you craving today?'), h('p', {}, h('a', { href: '#genie' }, 'Tell Genie →')), await recoBox(), await finder('Restaurants near you')],
+  genie, explore: async () => [title('Explore food', 'Dishes that fit your diet and allergens'), await dishFinder(), await finder('Restaurants nearby')],
+   categories: () => finder('Categories'),
   restaurants: () => finder('Restaurants'),
   favourites: async () => [title('Favourites'), places(await api('/api/favourites'), await api('/api/favourites'))],
+  join: async token => [title('Join group order'), card(h('p', {}, 'Choose the name your friends will see.'), (() => {
+    const name = h('input', { placeholder: 'Your name', maxlength: 40 });
+    return h('form', { onsubmit: async e => { e.preventDefault(); try { const g = await api('/api/groups/join', { token, name: name.value }); location.hash = `#group/${g.id}`; } catch (x) { alert(x.message); } } }, name, h('button', { class: 'go' }, 'Join'));
+  })())],
+  group: async gid => {
+    if (!gid) {
+      const { restaurants } = await tool('search_restaurants'), pick = h('select', {}, restaurants.map(r => h('option', { value: r.id }, `${r.name} · ${r.cuisine}`))), name = h('input', { placeholder: 'Your name', maxlength: 40 });
+      return [title('Group order', 'Start one order with friends. Everyone adds their own dishes.'), h('form', { onsubmit: async e => { e.preventDefault(); try { const g = await api('/api/groups', { restaurant_id: pick.value, name: name.value }); sessionStorage.setItem(`invite:${g.group_id}`, g.invite_token); location.hash = `#group/${g.group_id}`; } catch (x) { alert(x.message); } } }, pick, name, h('button', { class: 'go' }, 'Create group'))];
+    }
+    const g = await api(`/api/groups/${gid}`), menu = await tool('get_menu', { restaurant_id: g.restaurant_id }), invite = sessionStorage.getItem(`invite:${gid}`);
+    const open = g.status === 'open', act = (path, body = {}) => async () => { await api(`/api/groups/${gid}/${path}`, body); render(); };
+    return [title('Group order', open ? 'Updates every few seconds' : `Status: ${g.status}`),
+      invite && open && card(h('b', {}, 'Invite link'), h('small', {}, `${location.origin}/#join/${invite}`)),
+      g.members.map(m => card(h('b', {}, `${m.name}${m.is_you ? ' (you)' : ''}${m.is_host ? ' · host' : ''}`), m.items.map(i => h('div', {}, `${i.quantity} × ${i.name} — ₹${i.quantity * i.unit_price}`, open && m.is_you && [' ', btn('−', act('items', { dish_id: i.dish_id, quantity: -1 }))])), h('small', {}, `Items ₹${m.subtotal} · owes ₹${m.owes}`))),
+      card(h('small', {}, `Items ₹${g.subtotal} · Delivery ₹${g.delivery_fee}`), h('b', {}, `Group total ₹${g.total}`)),
+      open && [h('h3', {}, 'Add to your items (only dishes that suit you are shown)'), h('div', { class: 'grid' }, menu.dishes.map(d => card(h('b', {}, d.name), h('small', {}, `₹${d.price}`), btn('Add', act('items', { dish_id: d.id, quantity: 1 }), 'go'))))],
+      open && (g.is_host ? [btn('Review and order', async () => { const p = await api(`/api/groups/${gid}/preview`, {}); $('#main').append(groupPreview(gid, p)); }, 'go'), ' ', btn('Close group', act('close'))] : btn('Leave group', async () => { await api(`/api/groups/${gid}/leave`, {}); location.hash = '#dashboard'; }))];
+  },
+  notifications: async () => { const n = await api('/api/notifications'); return [title('Notifications', 'Built from your real order status'), n.length ? n.map(x => card(h('b', {}, x.message), h('small', {}, new Date(x.created_at).toLocaleString()), h('a', { href: `#order/${x.order_id}` }, 'View order'))) : card('No notifications yet.')]; },
+  order: async id => {
+    const o = (await api('/api/orders')).find(x => x.order_id === id);
+    if (!o) return [title('Order not found'), h('a', { href: '#history' }, 'Back to history')];
+    const sub = o.items.reduce((s, i) => s + i.quantity * i.unit_price, 0);
+    return [title('Order details', o.order_id), card(h('b', {}, o.status), h('small', {}, `Placed ${new Date(o.created_at).toLocaleString()} · about ${o.eta_minutes} min · ${o.address}`), o.items.map(i => h('div', {}, `${i.quantity} × ${i.name} — ₹${i.quantity * i.unit_price}`)), h('small', {}, `Subtotal ₹${sub} · Delivery ₹${o.total - sub}`), h('b', {}, `Total ₹${o.total}`),
+      o.status !== 'CANCELLED' && STAGES.map(s => h('div', {}, `${STAGES.indexOf(s) <= STAGES.indexOf(o.status) ? '●' : '○'} ${s.replaceAll('_', ' ')}`)),
+      ['PLACED', 'ACCEPTED'].includes(o.status) && btn('Cancel order', async () => { await tool('cancel_order', { order_id: o.order_id }); render(); })), h('a', { href: '#history' }, '← All orders')];
+  },
   recipes: () => [title('Recipes'), card('The official dataset has no recipes, so none are shown.')],
   history: async () => { const o = await orderList(); return [title('Order history'), o.length ? o : card('No orders yet.')]; },
   bills: async () => { const o = await orderList(true); return [title('Bills'), o.length ? o : card('No bills yet.')]; },
   support: () => [title('Support'), card(h('b', {}, 'Can I cancel?'), h('p', {}, 'Yes, while the order is PLACED or ACCEPTED.')), card(h('b', {}, 'Allergies'), h('p', {}, 'Dishes listing your allergens are blocked. Data comes from the menu, so confirm severe allergies with the restaurant.'))],
-  settings: async () => [title('Profile and settings'), profileForm(await api('/api/profile'), 'save'), btn('Log out', () => { sessionStorage.clear(); log.replaceChildren(); $('#cart').hidden = true; render(); })],
+  settings: async () => [title('Profile and settings'), profileForm(await api('/api/profile'), 'save'), await prefsBox(), btn('Log out', () => { api('/api/auth/logout', {}).catch(() => {}); sessionStorage.clear(); log.replaceChildren(); $('#cart').hidden = true; render(); })],
 };
 
+let timer, renderRun = 0;
 async function render() {
-  const name = location.hash.slice(1) in pages ? location.hash.slice(1) : 'dashboard';
+  const run = ++renderRun; // a slower, older render must never overwrite a newer page
+  const [route, arg] = location.hash.slice(1).split('/'), name = route in pages ? route : 'dashboard', tab = name === 'order' ? 'history' : name;
   $('#top').classList.remove('hide');
-  $('#nav').replaceChildren(...(token() ? [...Object.keys(pages).map(p => h('a', { href: `#${p}`, class: p === name ? 'on' : '' }, p[0].toUpperCase() + p.slice(1))),
+  clearTimeout(timer);
+  $('#nav').replaceChildren(...(token() ? [...Object.keys(pages).filter(p => !['order', 'join'].includes(p)).map(p => h('a', { href: `#${p}`, class: p === tab ? 'on' : '' }, p[0].toUpperCase() + p.slice(1))),
     h('button', { id: 'count', onclick: () => { $('#cart').hidden = !$('#cart').hidden; } }, 'Cart')] : []));
   if (!token()) {
     const email = h('input', { type: 'email', placeholder: 'email' }), pass = h('input', { type: 'password', placeholder: 'password' });
     return $('#main').replaceChildren(...title('Your cravings. Your rules.').filter(Boolean), h('form', {}, email, pass, btn('Log in', async () => { sessionStorage.setItem('t', (await api('/api/auth/login', { email: email.value, password: pass.value })).token); render(); }, 'go')),
       h('h2', {}, 'New here?'), profileForm({}, 'signup'));
   }
-  try { $('#main').replaceChildren(...[await pages[name]()].flat(3).filter(Boolean)); await drawCart(); } catch (x) { $('#main').replaceChildren(card(x.message, btn('Retry', render))); }
+  try { const content = [await pages[name](arg)].flat(3).filter(Boolean); if (run !== renderRun) return; $('#main').replaceChildren(...content); await drawCart(); if (name === 'group' && arg) timer = setTimeout(render, 5000);
+    if ((name === 'history' || name === 'order') && $('#main').textContent.match(/● (PLACED|ACCEPTED|PREPARING|OUT)/)) timer = setTimeout(render, 5000); } catch (x) { if (run === renderRun) $('#main').replaceChildren(card(x.message, btn('Retry', render))); }
 }
 
 let last = 0;

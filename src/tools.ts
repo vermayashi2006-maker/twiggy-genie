@@ -22,8 +22,8 @@ export const tools: Record<string, Tool> = {
   preview_order: { description: 'Validate the cart and issue a 5-minute confirmation_id. Show the result to the user and wait for a yes.', input: {},
     output: { ...cart, confirmation_id: z.string(), requires_high_value_confirmation: z.boolean() }, run: c.preview },
   place_order: { description: 'Place the order only after the user explicitly approved the preview.',
-    input: { confirmation_id: s, confirm_over_budget: z.boolean().optional() }, output: order,
-    run: (db, u, a) => c.place(db, u, a.confirmation_id, a.confirm_over_budget) },
+    input: { confirmation_id: s }, output: order,
+    run: (db, u, a) => c.place(db, u, a.confirmation_id) },
   track_order: { description: 'Order status.', input: id, output: order, run: (db, u, a) => c.track(db, u, a.order_id) },
   cancel_order: { description: 'Cancel an order before preparation.', input: id, output: order, run: (db, u, a) => c.cancel(db, u, a.order_id) },
 };

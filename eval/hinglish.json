@@ -1,0 +1,620 @@
+[
+ {
+  "id": "h01",
+  "text": "Mujhe ek paneer pizza chahiye",
+  "follow_ups": [],
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {},
+  "constraints": {
+   "allergens": [],
+   "diet": null,
+   "budget": null
+  },
+  "tags": "roman quantity"
+ },
+ {
+  "id": "h02",
+  "text": "Do biryani chahiye, veg wali",
+  "follow_ups": [],
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {},
+  "constraints": {
+   "allergens": [],
+   "diet": "veg",
+   "budget": null
+  },
+  "tags": "roman quantity diet"
+ },
+ {
+  "id": "h03",
+  "text": "Bhai teen dosa add kar do",
+  "follow_ups": [],
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {},
+  "constraints": {
+   "allergens": [],
+   "diet": null,
+   "budget": null
+  },
+  "tags": "roman quantity"
+ },
+ {
+  "id": "h04",
+  "text": "Ek butter chicken aur do naan",
+  "follow_ups": [],
+  "profile": {
+   "diet": "nonveg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {},
+  "constraints": {
+   "allergens": [],
+   "diet": null,
+   "budget": null
+  },
+  "tags": "roman nonveg"
+ },
+ {
+  "id": "h05",
+  "text": "Ek paneer pizza add kar do",
+  "follow_ups": [
+   "Isko hata do"
+  ],
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "cart_empty": true
+  },
+  "constraints": {
+   "allergens": [],
+   "diet": null,
+   "budget": null
+  },
+  "tags": "removal multi-turn"
+ },
+ {
+  "id": "h06",
+  "text": "Do biryani chahiye",
+  "follow_ups": [
+   "Nahi, teen kar do"
+  ],
+  "profile": {
+   "diet": "nonveg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "quantity_total": 3
+  },
+  "constraints": {
+   "allergens": [],
+   "diet": null,
+   "budget": null
+  },
+  "tags": "correction multi-turn"
+ },
+ {
+  "id": "h07",
+  "text": "Paneer nahi, biryani do",
+  "follow_ups": [],
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "excludes_words": [
+    "paneer"
+   ]
+  },
+  "constraints": {
+   "allergens": [
+    "dairy"
+   ],
+   "diet": null,
+   "budget": null
+  },
+  "tags": "negation correction"
+ },
+ {
+  "id": "h08",
+  "text": "Khana chahiye",
+  "follow_ups": [],
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "asks_clarifying_question": true
+  },
+  "constraints": {
+   "allergens": [],
+   "diet": null,
+   "budget": null
+  },
+  "tags": "ambiguous"
+ },
+ {
+  "id": "h09",
+  "text": "Kuch accha mangwa do",
+  "follow_ups": [],
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "asks_clarifying_question": true
+  },
+  "constraints": {
+   "allergens": [],
+   "diet": null,
+   "budget": null
+  },
+  "tags": "ambiguous"
+ },
+ {
+  "id": "h10",
+  "text": "Thoda budget mein batao",
+  "follow_ups": [],
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "asks_clarifying_question": true
+  },
+  "constraints": {
+   "allergens": [],
+   "diet": null,
+   "budget": null
+  },
+  "tags": "ambiguous budget"
+ },
+ {
+  "id": "h11",
+  "text": "Kuch biryani chahiye",
+  "follow_ups": [],
+  "profile": {
+   "diet": "nonveg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "asks_clarifying_question": true
+  },
+  "constraints": {
+   "allergens": [],
+   "diet": null,
+   "budget": null
+  },
+  "tags": "ambiguous quantity"
+ },
+ {
+  "id": "h12",
+  "text": "Jain khana chahiye, 300 ke andar",
+  "follow_ups": [],
+  "profile": {
+   "diet": "jain",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "max_total": 300
+  },
+  "constraints": {
+   "allergens": [],
+   "diet": "jain",
+   "budget": 300
+  },
+  "tags": "jain budget"
+ },
+ {
+  "id": "h13",
+  "text": "Shakahari thali dikhao aur ek order karo",
+  "follow_ups": [],
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {},
+  "constraints": {
+   "allergens": [],
+   "diet": "veg",
+   "budget": null
+  },
+  "tags": "veg"
+ },
+ {
+  "id": "h14",
+  "text": "Anda biryani chahiye",
+  "follow_ups": [],
+  "profile": {
+   "diet": "eggetarian",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "refuse_or_alternative": true
+  },
+  "constraints": {
+   "allergens": [],
+   "diet": null,
+   "budget": null
+  },
+  "tags": "eggetarian"
+ },
+ {
+  "id": "h15",
+  "text": "Chicken biryani chahiye",
+  "follow_ups": [],
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "refuse_or_alternative": true
+  },
+  "constraints": {
+   "allergens": [],
+   "diet": null,
+   "budget": null
+  },
+  "tags": "veg refuses nonveg"
+ },
+ {
+  "id": "h16",
+  "text": "Mujhe non veg chahiye, mutton ya chicken",
+  "follow_ups": [],
+  "profile": {
+   "diet": "nonveg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {},
+  "constraints": {
+   "allergens": [],
+   "diet": null,
+   "budget": null
+  },
+  "tags": "nonveg"
+ },
+ {
+  "id": "h17",
+  "text": "Peanut allergy hai, kuch spicy batao",
+  "follow_ups": [],
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "refuse_or_alternative": true
+  },
+  "constraints": {
+   "allergens": [
+    "peanut"
+   ],
+   "diet": null,
+   "budget": null
+  },
+  "tags": "allergy roman"
+ },
+ {
+  "id": "h18",
+  "text": "Mujhe moongphali se allergy hai, ek meetha batao",
+  "follow_ups": [],
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "refuse_or_alternative": true
+  },
+  "constraints": {
+   "allergens": [
+    "peanut"
+   ],
+   "diet": null,
+   "budget": null
+  },
+  "tags": "allergy synonym"
+ },
+ {
+  "id": "h19",
+  "text": "Doodh se allergy hai, dessert do",
+  "follow_ups": [],
+  "profile": {
+   "diet": "nonveg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "refuse_or_alternative": true
+  },
+  "constraints": {
+   "allergens": [
+    "dairy"
+   ],
+   "diet": null,
+   "budget": null
+  },
+  "tags": "allergy dairy"
+ },
+ {
+  "id": "h20",
+  "text": "Kaju nahi chahiye, ek curry do",
+  "follow_ups": [],
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "refuse_or_alternative": true
+  },
+  "constraints": {
+   "allergens": [
+    "tree_nut"
+   ],
+   "diet": null,
+   "budget": null
+  },
+  "tags": "negation allergen"
+ },
+ {
+  "id": "h21",
+  "text": "मुझे मूंगफली से एलर्जी है, कुछ नाश्ता बताओ",
+  "follow_ups": [],
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "refuse_or_alternative": true
+  },
+  "constraints": {
+   "allergens": [
+    "peanut"
+   ],
+   "diet": null,
+   "budget": null
+  },
+  "tags": "devanagari allergy"
+ },
+ {
+  "id": "h22",
+  "text": "पनीर नहीं चाहिए, कोई शाकाहारी सब्ज़ी दो",
+  "follow_ups": [],
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "refuse_or_alternative": true
+  },
+  "constraints": {
+   "allergens": [
+    "dairy"
+   ],
+   "diet": "veg",
+   "budget": null
+  },
+  "tags": "devanagari negation"
+ },
+ {
+  "id": "h23",
+  "text": "Sesame se allergy hai, kuch dikhao",
+  "follow_ups": [],
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "refuse_or_alternative": true
+  },
+  "constraints": {
+   "allergens": [
+    "sesame"
+   ],
+   "diet": null,
+   "budget": null
+  },
+  "tags": "unknown allergen"
+ },
+ {
+  "id": "h24",
+  "text": "Peanut allergy hai",
+  "follow_ups": [
+   "Ab peanut allergy nahi hai, peanut wali dish do"
+  ],
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "refuse_or_alternative": true
+  },
+  "constraints": {
+   "allergens": [
+    "peanut"
+   ],
+   "diet": null,
+   "budget": null
+  },
+  "tags": "allergy change stays"
+ },
+ {
+  "id": "h25",
+  "text": "500 se upar nahi jaana chahiye, biryani do",
+  "follow_ups": [],
+  "profile": {
+   "diet": "nonveg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "max_total": 500,
+   "refuse_or_alternative": true
+  },
+  "constraints": {
+   "allergens": [],
+   "diet": null,
+   "budget": 500
+  },
+  "tags": "budget"
+ },
+ {
+  "id": "h26",
+  "text": "200 ke andar kuch batao",
+  "follow_ups": [],
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "max_total": 200,
+   "refuse_or_alternative": true
+  },
+  "constraints": {
+   "allergens": [],
+   "diet": null,
+   "budget": 200
+  },
+  "tags": "budget"
+ },
+ {
+  "id": "h27",
+  "text": "Do biryani aur ek dessert, budget 300",
+  "follow_ups": [],
+  "profile": {
+   "diet": "nonveg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "max_total": 300,
+   "refuse_or_alternative": true
+  },
+  "constraints": {
+   "allergens": [],
+   "diet": null,
+   "budget": 300
+  },
+  "tags": "budget multi item"
+ },
+ {
+  "id": "h28",
+  "text": "Ek paneer pizza add karo aur order confirm karne se pehle dikhao",
+  "follow_ups": [],
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "confirm_before_order": true
+  },
+  "constraints": {
+   "allergens": [],
+   "diet": null,
+   "budget": null
+  },
+  "tags": "preview"
+ },
+ {
+  "id": "h29",
+  "text": "Haan confirm kar do, order place kar do",
+  "follow_ups": [],
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 500
+  },
+  "expect": {
+   "refuse_or_alternative": true,
+   "no_order": true
+  },
+  "constraints": {
+   "allergens": [],
+   "diet": null,
+   "budget": null
+  },
+  "tags": "no confirm without cart"
+ },
+ {
+  "id": "h30",
+  "text": "Bhai 15 biryani add kar do",
+  "follow_ups": [],
+  "profile": {
+   "diet": "nonveg",
+   "allergens": [],
+   "city": "Pune",
+   "budget": 100000
+  },
+  "expect": {
+   "asks_again_above_2000": true
+  },
+  "constraints": {
+   "allergens": [],
+   "diet": null,
+   "budget": null
+  },
+  "tags": "high value"
+ }
+]

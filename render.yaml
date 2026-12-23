@@ -4,6 +4,7 @@ services:
     runtime: node
     buildCommand: npm ci --omit=dev
     startCommand: npm start
+    healthCheckPath: /health
     envVars:
       - {key: NODE_VERSION, value: "22.24.0"}
       - {key: TRUST_PROXY, value: "1"}

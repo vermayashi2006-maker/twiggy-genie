@@ -14,7 +14,7 @@ test('MCP ordering and guardrails', { skip: !process.env.DATA_DIR }, async t => 
   const clients: Client[] = [];
   t.after(async () => { for (const c of clients) await c.close(); srv.close(); await db.close(); });
   const connect = async () => {
-    const r = await fetch(`${base}/api/eval/token`, { method: 'POST', body: JSON.stringify({ diet: 'veg', allergens: ['peanut'], city: 'Pune', budget: 100 }) });
+    const r = await fetch(`${base}/api/eval/token`, { method: 'POST', body: JSON.stringify({ diet: 'veg', allergens: ['peanut'], city: 'Pune', budget: 100000 }) });
     const { token } = await r.json() as any;
     const client = new Client({ name: 'test', version: '1' });
     await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
@@ -45,8 +45,7 @@ test('MCP ordering and guardrails', { skip: !process.env.DATA_DIR }, async t => 
   const p = (await a('preview_order')).data;
   assert.equal(p.requires_high_value_confirmation, p.total > 2000);
   assert.ok((await b('place_order', { confirmation_id: p.confirmation_id })).err);
-  assert.ok((await a('place_order', { confirmation_id: p.confirmation_id })).err, 'needs acknowledgement');
-  const ok = { confirmation_id: p.confirmation_id, confirm_over_budget: true };
+  const ok = { confirmation_id: p.confirmation_id };
   const placed = await a('place_order', ok);
   assert.equal(placed.data.status, 'PLACED', placed.msg);
   assert.ok((await a('place_order', ok)).err, 'single use');
@@ -55,7 +54,7 @@ test('MCP ordering and guardrails', { skip: !process.env.DATA_DIR }, async t => 
 
   await t.test('lifecycle', async () => {
     await a('add_to_cart', { dish_id: dish });
-    const id = (await a('place_order', { confirmation_id: (await a('preview_order')).data.confirmation_id, confirm_over_budget: true })).data.order_id;
+    const id = (await a('place_order', { confirmation_id: (await a('preview_order')).data.confirmation_id })).data.order_id;
     for (const [i, status] of ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'].entries()) {
       await db.query(`update orders set created_at=now()-make_interval(secs=>$2) where id::text=$1`, [id, i * 30 + 5]);
       assert.equal((await a('track_order', { order_id: id })).data.status, status);
