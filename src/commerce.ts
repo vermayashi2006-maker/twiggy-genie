@@ -44,8 +44,10 @@ export async function search(db: Db, uid: string, f: { query?: string; cuisine?:
   for (const d of rows) {
     const eta = d.prep_minutes + minutes(d);
     if (violations(u, d).length || (f.cuisine && d.cuisine.toLowerCase() !== f.cuisine.toLowerCase()) ||
-      (q && !`${d.name} ${d.rname} ${d.cuisine}`.toLowerCase().includes(q)) || (f.max_price && d.price > f.max_price) ||
-      (f.min_rating && d.rrating < f.min_rating) || (f.max_eta && eta > f.max_eta)) continue;
+  (q && !`${d.name} ${d.rname} ${d.cuisine}`.toLowerCase().includes(q)) ||
+  (f.max_price !== undefined && d.price > f.max_price) ||
+  (f.min_rating !== undefined && d.rrating < f.min_rating) ||
+  (f.max_eta !== undefined && eta > f.max_eta)) continue;
     const r = out.get(d.restaurant_id) ?? { id: d.restaurant_id, name: d.rname, cuisine: d.cuisine, rating: d.rrating, eta_minutes: eta, min_price: d.price };
     r.eta_minutes = Math.min(r.eta_minutes, eta); r.min_price = Math.min(r.min_price, d.price);
     out.set(r.id, r);
@@ -57,11 +59,12 @@ export async function menu(db: Db, uid: string, restaurant_id: string) {
   const u = await user(db, uid);
   const [r] = await db.query('select * from restaurants where id=$1', [restaurant_id]);
   if (!r) fail('restaurant not found', 404);
-  const minutes = (await travel(db, u))(r);
+  const travelMinutes = (await travel(db, u));
+  const restaurantTravelMinutes = travelMinutes(r);
   const dishes = await db.query('select * from dishes where restaurant_id=$1 order by id', [restaurant_id]);
   return { restaurant_id, name: r.name as string, is_open: r.is_open as boolean,
     dishes: dishes.filter(d => !violations(u, d).length).map(d => ({ id: d.id, name: d.name, price: d.price, veg_type: d.veg_type,
-      jain_friendly: d.jain_friendly, spice_level: d.spice_level, allergens: d.allergens, eta_minutes: d.prep_minutes + minutes })) };
+      jain_friendly: d.jain_friendly, spice_level: d.spice_level, allergens: d.allergens, eta_minutes: d.prep_minutes + restaurantTravelMinutes})) };
 }
 
 const cartRows = (db: Db, uid: string) => db.query(`select d.*, c.qty, r.is_open, r.city, r.lat, r.lng from cart_items c
@@ -137,10 +140,41 @@ async function placeNow(db: Db, uid: string, confirmation_id: string) {
 }
 
 export async function track(db: Db, uid: string, order_id: string) {
-  const [o] = await db.query('select *, extract(epoch from now()-created_at)::float8 age from orders where id::text=$1 and user_id=$2', [order_id, uid]);
+  const [o] = await db.query(
+    'select * from orders where id::text=$1 and user_id=$2',
+    [order_id, uid]
+  );
+
   if (!o) fail('order not found', 404);
-  const status = o.cancelled_at ? 'CANCELLED' : STATUS[Math.min(4, Math.floor(o.age / STEP()))];
-  return { order_id: o.id as string, status, total: o.total as number, address: o.address as string, eta_minutes: o.eta_minutes as number };
+
+  const status = o.cancelled_at ? 'CANCELLED' : o.status;
+
+  return {
+    order_id: o.id as string,
+    status: status as string,
+    total: o.total as number,
+    address: o.address as string,
+    eta_minutes: o.eta_minutes as number
+  };
+}
+
+/** Advances each active order by one lifecycle step when its interval expires. */
+export async function advanceOrders(db: Db) {
+  return db.query(
+    `update orders
+     set status = case status
+       when 'PLACED' then 'ACCEPTED'
+       when 'ACCEPTED' then 'PREPARING'
+       when 'PREPARING' then 'OUT_FOR_DELIVERY'
+       when 'OUT_FOR_DELIVERY' then 'DELIVERED'
+     end,
+     status_updated_at = now()
+     where cancelled_at is null
+       and status in ('PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY')
+       and status_updated_at <= now() - ($1::int * interval '1 second')
+     returning id, status`,
+    [STEP()]
+  );
 }
 
 export async function cancel(db: Db, uid: string, order_id: string) {

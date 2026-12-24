@@ -10,7 +10,7 @@ const cart = { restaurant_id: z.string().nullable(), items: z.array(z.object({ d
 type Tool = { description: string; input: z.ZodRawShape; output: z.ZodRawShape; run: (db: Db, uid: string, a: any) => Promise<any> };
 export const tools: Record<string, Tool> = {
   search_restaurants: { description: 'Search open restaurants with dishes safe for this user.',
-    input: { query: s.optional(), cuisine: s.optional(), max_price: n.positive().optional(), min_rating: n.optional(), max_eta: n.positive().optional() },
+    input: { query: s.optional(), cuisine: s.optional(), max_price: n.positive().optional(), min_rating: n.min(0).max(5).optional(), max_eta: n.positive().optional() },
     output: { restaurants: z.array(z.object({ id: z.string(), name: z.string(), cuisine: z.string(), rating: n, eta_minutes: n, min_price: n })) }, run: c.search },
   get_menu: { description: 'Dishes safe for this user at one restaurant.', input: { restaurant_id: s },
     output: { restaurant_id: z.string(), name: z.string(), is_open: z.boolean(), dishes: z.array(z.object({ id: z.string(), name: z.string(), price: n,

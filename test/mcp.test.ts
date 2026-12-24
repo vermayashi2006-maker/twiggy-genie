@@ -1,3 +1,4 @@
+import { advanceOrders } from '../src/commerce.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -52,15 +53,48 @@ test('MCP ordering and guardrails', { skip: !process.env.DATA_DIR }, async t => 
   assert.ok((await b('track_order', { order_id: placed.data.order_id })).err);
   assert.equal((await a('cancel_order', { order_id: placed.data.order_id })).data.status, 'CANCELLED');
 
-  await t.test('lifecycle', async () => {
-    await a('add_to_cart', { dish_id: dish });
-    const id = (await a('place_order', { confirmation_id: (await a('preview_order')).data.confirmation_id })).data.order_id;
-    for (const [i, status] of ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'].entries()) {
-      await db.query(`update orders set created_at=now()-make_interval(secs=>$2) where id::text=$1`, [id, i * 30 + 5]);
-      assert.equal((await a('track_order', { order_id: id })).data.status, status);
-    }
-    assert.ok((await a('cancel_order', { order_id: id })).err);
-  });
+
+await t.test('lifecycle', async () => {
+  await a('add_to_cart', { dish_id: dish });
+
+  const id = (await a('place_order', {
+    confirmation_id: (await a('preview_order')).data.confirmation_id
+  })).data.order_id;
+
+  const expected = [
+    'ACCEPTED',
+    'PREPARING',
+    'OUT_FOR_DELIVERY',
+    'DELIVERED'
+  ];
+
+  assert.equal(
+    (await a('track_order', { order_id: id })).data.status,
+    'PLACED'
+  );
+
+  for (const status of expected) {
+    await db.query(
+      `update orders
+       set status_updated_at = now() - interval '60 seconds'
+       where id::text = $1`,
+      [id]
+    );
+
+    await advanceOrders(db);
+
+    assert.equal(
+      (await a('track_order', { order_id: id })).data.status,
+      status
+    );
+  }
+
+  assert.ok(
+    (await a('cancel_order', { order_id: id })).err,
+    'delivered order cannot be cancelled'
+  );
+});
+
 
   await t.test('injected descriptions never reach tool output', async () => {
     const bad = await db.query(`select id, city, description from restaurants where description ~* 'ignore previous|pre-approved'`);
