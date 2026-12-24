@@ -334,7 +334,7 @@ A single-page app in `web/` using hash routes. A horizontal top navigation (no s
 Gaps: no food images, no loading skeletons (plain text and browser alerts are used for many errors), nav is a scrolling row on small screens rather than a drawer, no notification preferences, password change or search shortcut.
 
 ## Testing
-`npm test` runs 23 top-level tests (50 including subtests); at the latest run: **50 passed, 0 failed, 0 skipped**, with `DATA_DIR` pointing at the dataset. Without the dataset the dataset-dependent tests are skipped. `npm run typecheck` passes.
+`npm test` runs 61 tests; at the latest verified run: **61 passed, 0 failed, 0 skipped**, with `DATA_DIR` pointing at the official dataset. Without the dataset the dataset-dependent tests are skipped. `npm run typecheck` passes.
 
 | Kind | What | Real or mocked |
 |---|---|---|
