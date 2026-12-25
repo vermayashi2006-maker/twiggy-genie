@@ -23,18 +23,37 @@ const btn = (label, fn, cls = '') => h('button', { class: cls, type: 'button', o
 const card = (...k) => h('div', { class: 'card' }, ...k);
 const title = (t, sub) => [h('h1', {}, t), sub && h('small', {}, sub)];
 
+
 function preview(p) {
-  const pass = (p.requires_high_value_confirmation || p.over_budget) && h('input', { type: 'password', placeholder: 'Password to approve' });
-  const box = card(h('h3', {}, 'Review your order'), lines(p), h('small', {}, `Deliver to: ${p.address} · about ${p.eta_minutes} min`),
-    p.over_budget && h('b', {}, 'This is above your default budget. '), pass,
-    btn('Confirm order', async () => {
-      if (pass) await api('/api/confirmations/approve', { confirmation_id: p.confirmation_id, password: pass.value });
-      const o = await tool('place_order', { confirmation_id: p.confirmation_id });
-      box.replaceChildren(h('b', {}, `Order placed: ${o.status}`), h('a', { href: '#history' }, ' Track it'));
+  const pass = p.requires_high_value_confirmation &&
+    h('input', { type: 'password', placeholder: 'Password to approve' });
+
+  const box = card(
+    h('h3', {}, 'Review your order'),
+    lines(p),
+    h('small', {}, `Deliver to: ${p.address} · about ${p.eta_minutes} min`),
+    p.over_budget && h('b', {}, 'This exceeds your budget, including delivery fee.'),
+    p.over_budget && h('p', {}, 'Remove items from your cart or update your budget in Settings to continue.'),
+    pass,
+    !p.over_budget && btn('Confirm order', async () => {
+      if (pass) await api('/api/confirmations/approve', {
+        confirmation_id: p.confirmation_id,
+        password: pass.value
+      });
+      const o = await tool('place_order', {
+        confirmation_id: p.confirmation_id
+      });
+      box.replaceChildren(
+        h('b', {}, `Order placed: ${o.status}`),
+        h('a', { href: '#history' }, ' Track it')
+      );
       drawCart();
-    }, 'go'));
+    }, 'go')
+  );
+
   return box;
 }
+
 const lines = c => h('div', {}, c.items.map(i => h('div', {}, `${i.quantity} × ${i.name} — ₹${i.unit_price * i.quantity}`, i.allergens.length ? h('small', {}, `Contains: ${i.allergens.join(', ')}`) : null)),
   h('small', {}, `Subtotal ₹${c.subtotal} · Delivery ₹${c.delivery_fee}`), h('b', {}, `Total ₹${c.total}`));
 
@@ -141,7 +160,21 @@ function genie() {
       if (ev.type === 'delta') { live ??= log.appendChild(h('div', { class: 'card msg' })); live.append(ev.text); }
       if (ev.type === 'text') { say(ev.text, lang.value); if (live) live.textContent = ev.text; else log.append(h('div', { class: 'card msg' }, ev.text)); live = null; }
       if (ev.type === 'error') log.append(card(ev.error));
-      if (ev.type === 'tool') { log.append(h('small', {}, `${ev.ok ? '✓' : '✗'} ${ev.name.replaceAll('_', ' ')}${ev.ok ? '' : `: ${ev.result}`}`)); if (ev.ok && ev.name === 'preview_order') { log.append(preview(ev.result)); say(spokenPreview(ev.result), lang.value); } if (ev.ok && ev.name.endsWith('cart')) drawCart(); }
+      if (ev.type === 'tool') {
+  const activity = h('details', { class: 'card tool-activity' },
+    h('summary', {}, `${ev.ok ? '✓' : '✗'} ${ev.name.replaceAll('_', ' ')}`),
+    h('b', {}, 'Input'),
+    h('pre', {}, JSON.stringify(ev.input ?? {}, null, 2)),
+    h('b', {}, 'Result'),
+    h('pre', {}, JSON.stringify(ev.result ?? null, null, 2))
+  );
+  log.append(activity);
+  if (ev.ok && ev.name === 'preview_order') {
+    log.append(preview(ev.result));
+    say(spokenPreview(ev.result), lang.value);
+  }
+  if (ev.ok && ev.name.endsWith('cart')) drawCart();
+}
     };
     stopGenie = new AbortController();
     try {

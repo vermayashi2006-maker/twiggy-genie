@@ -128,7 +128,8 @@ async function placeNow(db: Db, uid: string, confirmation_id: string) {
   if (!c) fail('invalid or expired confirmation_id; call preview_order');
   const { cart, snapshot } = await checked(db, uid);
   if (snapshot !== c.snapshot) fail('cart or profile changed; call preview_order again');
-  if ((cart.total > HIGH_VALUE || cart.over_budget) && !c.approved_at) fail('total is above ₹2000 or your budget: the user must approve this confirmation_id with their password in the app');
+  if (cart.over_budget) fail('cart total exceeds your budget including delivery fee; reduce the cart or update your budget in Settings');
+  if (cart.total > HIGH_VALUE && !c.approved_at) fail('total is above ₹2000: the user must approve this confirmation_id with their password in the app');
   const id = randomUUID();
   // One statement, so a confirmation can be consumed only once.
   const made = await db.query(`with c as (update confirmations set used_at=now() where id=$1 and used_at is null returning user_id),
