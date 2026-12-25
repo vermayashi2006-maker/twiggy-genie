@@ -20,6 +20,9 @@ export async function openDb(url?: string, dir?: string): Promise<Db> {
   if (url) {
     const { default: pg } = await import('pg');
     const pool = new pg.Pool({ connectionString: url, max: Number(process.env.PG_POOL_MAX ?? 5) });
+    pool.on('error', (err) => {
+      console.error('PostgreSQL idle connection error:', err.message);
+    });
     db = { query: async (s, p) => (await pool.query(s, p as any[])).rows, close: () => pool.end() };
   } else {
     const { PGlite } = await import('@electric-sql/pglite');
