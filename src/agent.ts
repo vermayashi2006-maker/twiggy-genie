@@ -514,6 +514,14 @@ Budget recommendation rules:
       });
     }
 
+    console.log('Agent model response:', {
+      step,
+      contentTypes: res.content.map((b: any) => b.type),
+      toolNames: res.content
+        .filter((b: any) => b.type === 'tool_use')
+        .map((b: any) => b.name)
+    });
+
     if (res.usage) {
       // Usage metadata is available for evaluation.
     }
@@ -527,6 +535,8 @@ Budget recommendation rules:
     }
 
     const calls = res.content.filter(b => b.type === 'tool_use');
+
+    console.log('Agent tool calls:', calls.map((c: any) => c.name));
 
     if (!calls.length) {
       all.set(uid, [...past, turn].slice(-10));
