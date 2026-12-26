@@ -4,8 +4,19 @@ AI-assisted food ordering built for the India AI Open hackathon. Twiggy Genie co
 
 It is built on the official hackathon dataset (120 restaurants, 3,000 dishes, 40 sample intents).
 
-**Status in one paragraph.** Backend, MCP server, safety rules, web app, group ordering, voice input/output, recommendations and the test suites are implemented and tested locally (50 tests passing on an embedded database). Live Groq, Neon, Render, Vercel and real-microphone behaviour have **not** been verified. Recipes, food images and the Vercel URL are unfinished. See [Implementation status](#implementation-status).
+**Project status.** The project includes a Node.js/TypeScript backend, MCP server, web application, Genie assistant, ordering and safety workflows, group ordering, voice features and recommendations. Automated tests and type checking are available. Live Groq evaluation, cloud deployment and real-microphone behaviour must be verified separately. See [Implementation status](#implementation-status) for feature-level details.
 
+## Recent development updates
+
+The latest development work has also focused on improving the Genie ordering experience:
+
+- Reviewed and refined natural-language order-intent and quantity parsing.
+- Checked cart quantity validation and the supported quantity limits.
+- Reviewed restaurant and dish dataset records used by the ordering flow.
+- Ran evaluation workflows with a limited intent count during development. These runs should not be treated as a complete benchmark.
+- Reviewed an additional extracted login/Genie dashboard UI as a reference. It is not integrated into the primary application; the existing `web/` application remains the main frontend.
+
+Live model quality must be evaluated separately from mocked tests. Configure your model provider credentials locally before attempting a live evaluation. Never commit `.env` or API keys.
 ## Contents
 1. [Problem and objectives](#problem-and-objectives)
 2. [Implementation status](#implementation-status)
@@ -122,7 +133,7 @@ cp .env.example .env          # then edit .env (see below)
 npm run import                # loads the dataset; safe to repeat
 npm start                     # http://localhost:3000
 ```
-Windows: install Node 22, run `setup.bat` (copies `.env`, installs, imports), edit `.env`, then `start.bat`. `eval.bat` runs the evaluation. These `.bat` files have not been run on Windows.
+Windows PowerShell: install Node.js 22.9 or newer, then run `npm install`. Copy `.env.example` to `.env` using `Copy-Item .env.example .env`, edit `.env` locally, run `npm run import`, and start with `npm start`. Run `npm test` and `npm run typecheck` to verify the project. The batch scripts are optional and have not been verified on Windows.
 
 Stop the server before `npm run import`, because the embedded database allows one process. Genie needs `GROQ_API_KEY` in `.env`; the rest of the app works without it.
 
@@ -317,7 +328,7 @@ sequenceDiagram
 **Favourites, order details, bills.** Save restaurants; order details show items, totals, timeline and cancellation; Bills show item and delivery totals. No payment is processed.
 
 ## Frontend
-A single-page app in `web/` using hash routes. A horizontal top navigation (no sidebar) hides when scrolling up and shows when scrolling down, and is always visible near the top. White background with coral accents; no blue. A cart panel and checkout (preview, optional password, Confirm button) are available everywhere.
+A single-page app in `web/` using hash routes. The existing vanilla JavaScript frontend remains the primary application; separately extracted dashboard reference files are not part of the integrated application. A horizontal top navigation (no sidebar) hides when scrolling up and shows when scrolling down, and is always visible near the top. White background with coral accents; no blue. A cart panel and checkout (preview, optional password, Confirm button) are available everywhere.
 
 | Page | State |
 |---|---|
@@ -334,7 +345,7 @@ A single-page app in `web/` using hash routes. A horizontal top navigation (no s
 Gaps: no food images, no loading skeletons (plain text and browser alerts are used for many errors), nav is a scrolling row on small screens rather than a drawer, no notification preferences, password change or search shortcut.
 
 ## Testing
-`npm test` runs 61 tests; at the latest verified run: **61 passed, 0 failed, 0 skipped**, with `DATA_DIR` pointing at the official dataset. Without the dataset the dataset-dependent tests are skipped. `npm run typecheck` passes.
+`npm test` runs the test suite in `test/`. Test counts can change as tests are added or updated; run `npm test` and `npm run typecheck` before reporting the current result. Dataset-dependent tests require the official dataset to be available locally.
 
 | Kind | What | Real or mocked |
 |---|---|---|
