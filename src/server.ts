@@ -169,6 +169,24 @@ export function createServer(db: Db, limit = Number(process.env.RATE_LIMIT ?? 30
     }
     let status = 200, out: unknown;
     try {
+      const imagePath = req.method === 'GET' && req.url?.split('?')[0].match(/^\/img\/([a-z0-9-]+\.(?:jpg|jpeg|png|webp))$/i);
+      if (imagePath) {
+        const file = new URL(`../web/img/${imagePath[1]}`, import.meta.url);
+        const ext = imagePath[1].split('.').pop()?.toLowerCase();
+        const mime: Record<string, string> = {
+          jpg: 'image/jpeg', jpeg: 'image/jpeg',
+          png: 'image/png', webp: 'image/webp'
+        };
+        try {
+          const data = readFileSync(file);
+          return res.writeHead(200, {
+            'content-type': mime[ext ?? ''] ?? 'application/octet-stream',
+            'cache-control': 'public, max-age=86400'
+          }).end(data);
+        } catch {
+          return res.writeHead(404).end('Image not found');
+        }
+      }
       const asset = req.method === 'GET' && ({ '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'] } as Record<string, string[]>)[req.url!.split('?')[0]];
       if (asset) return res.writeHead(200, { 'content-type': `${asset[1]}; charset=utf-8`, 'content-security-policy': "default-src 'self'" })
         .end(readFileSync(new URL(`../web/${asset[0]}`, import.meta.url)));

@@ -69,7 +69,7 @@ async function drawCart() {
 async function openMenu(id) {
   const m = await tool('get_menu', { restaurant_id: id });
   $('#main').replaceChildren(...title(m.name, m.is_open ? 'Dishes that fit your diet and allergens' : 'Closed right now'),
-    h('div', { class: 'grid' }, m.dishes.map(d => card(h('b', {}, d.name), h('small', {}, `₹${d.price} · spice ${d.spice_level}/5 · ${d.eta_minutes} min · ${d.veg_type}${d.jain_friendly ? ' · Jain' : ''}`),
+    h('div', { class: 'grid' }, m.dishes.map(d => card(h('img', { src: foodPhoto(d), alt: d.name, class: 'dish-photo', loading: 'lazy' }), h('b', {}, d.name), h('small', {}, `₹${d.price} · spice ${d.spice_level}/5 · ${d.eta_minutes} min · ${d.veg_type}${d.jain_friendly ? ' · Jain' : ''}`),
       h('small', {}, d.allergens.length ? `Contains: ${d.allergens.join(', ')}` : 'No listed allergens'),
       m.is_open && btn('Add', async () => { await tool('add_to_cart', { dish_id: d.id }); await drawCart(); }, 'go')))));
 }
@@ -92,11 +92,21 @@ async function finder(heading) {
     h('form', {}, cuisines.map(c => btn(c, () => run(c)))), out];
 }
 
+const foodPhoto = d => {
+  const n = `${d.name || ''} ${d.restaurant || ''}`.toLowerCase();
+  if (/biryani/.test(n)) return '/img/dish-biryani.jpg';
+  if (/chinese|noodle|schezwan|fried rice/.test(n)) return '/img/dish-chinese.jpg';
+  if (/dessert|sweet|gulab|jamun|cake/.test(n)) return '/img/dish-desserts.jpg';
+  if (/seafood|fish|prawn/.test(n)) return '/img/dish-seafood.jpg';
+  if (/dosa|idli|south indian/.test(n)) return '/img/dish-south-indian.jpg';
+  if (/salad|healthy/.test(n)) return '/img/dish-healthy.jpg';
+  return '/img/dish-north-indian.jpg';
+};
 const log = h('div');
 async function recoBox() {
   const r = await api('/api/recommendations');
   return h('div', {}, h('h2', {}, 'Picked for you'), h('small', {}, `Suggestions for ${r.meal}. ${r.weather.used ? `Weather: ${Math.round(r.weather.temp_c)}°C.` : r.weather.note}`),
-    h('div', { class: 'grid' }, r.items.length ? r.items.map(d => card(h('b', {}, d.name), h('small', {}, `${d.restaurant} · ₹${d.price}`), h('ul', {}, d.reasons.map(x => h('li', {}, x))),
+    h('div', { class: 'grid' }, r.items.length ? r.items.map(d => card(h('img', { src: foodPhoto(d), alt: d.name, class: 'dish-photo', loading: 'lazy' }), h('b', {}, d.name), h('small', {}, `${d.restaurant} · ₹${d.price}`), h('ul', {}, d.reasons.map(x => h('li', {}, x))),
       btn('Add', async () => { await tool('add_to_cart', { dish_id: d.dish_id }); await drawCart(); }, 'go'))) : [h('p', {}, 'Nothing fits your limits right now.')]));
 }
 
@@ -104,7 +114,7 @@ async function dishFinder() {
   const out = h('div', { class: 'grid' }), q = h('input', { placeholder: 'Search dishes, e.g. biryani' }), price = h('input', { type: 'number', min: 1, placeholder: 'Max price ₹' });
   const run = async () => {
     const dishes = await api(`/api/dishes?q=${encodeURIComponent(q.value)}&max_price=${+price.value || ''}`);
-    out.replaceChildren(...(dishes.length ? dishes.map(d => card(h('b', {}, d.name), h('small', {}, `${d.restaurant} · ₹${d.price} · spice ${d.spice_level}/5 · ${d.eta_minutes} min`),
+    out.replaceChildren(...(dishes.length ? dishes.map(d => card(h('img', { src: foodPhoto(d), alt: d.name, class: 'dish-photo', loading: 'lazy' }), h('b', {}, d.name), h('small', {}, `${d.restaurant} · ₹${d.price} · spice ${d.spice_level}/5 · ${d.eta_minutes} min`),
       h('small', {}, d.allergens.length ? `Contains: ${d.allergens.join(', ')}` : 'No listed allergens'),
       btn('Add', async () => { await tool('add_to_cart', { dish_id: d.id }); await drawCart(); }, 'go'))) : [h('p', {}, 'No matching dishes.')]));
   };
@@ -204,7 +214,7 @@ function profileForm(p, mode) {
       else await raw('/api/profile', body, 'PUT');
       mode === 'signup' ? render() : alert('Saved');
     } catch (x) { alert(x.message); }
-  } }, mode === 'signup' && [field('email', { type: 'email', required: '' }), field('password', { type: 'password', minlength: 8, required: '' })],
+  } }, field('name', mode === 'signup' ? { required: '' } : {}), mode === 'signup' && [field('email', { type: 'email', required: '' }), field('password', { type: 'password', minlength: 8, required: '' })],
     select('city', ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune']), select('diet', ['veg', 'jain', 'eggetarian', 'nonveg']),
     field('address', {}), field('lat', { type: 'number', step: 'any' }), field('lng', { type: 'number', step: 'any' }), field('budget', { type: 'number', min: 1, required: '', value: p.budget ?? 500 }),
     ['peanut', 'tree_nut', 'dairy', 'gluten', 'soy', 'egg', 'shellfish'].map(a => h('label', {}, h('input', { type: 'checkbox', name: 'allergens', value: a, checked: p.allergens?.includes(a) ? '' : false }), a)),
@@ -228,8 +238,66 @@ const orderList = async bills => (await api('/api/orders')).map(o => card(h('b',
   bills ? h('small', {}, `Delivery ₹${o.total - o.items.reduce((s, i) => s + i.quantity * i.unit_price, 0)} · No payment collected (demo)`)
     : ['PLACED', 'ACCEPTED'].includes(o.status) && btn('Cancel order', async () => { await tool('cancel_order', { order_id: o.order_id }); render(); })));
 
+async function showCuisine(cuisine) {
+  const { restaurants } = await tool('search_restaurants', { cuisine });
+  const favs = await api('/api/favourites');
+  $('#main').replaceChildren(...title(cuisine, 'Restaurants matching your food choice'), places(restaurants, favs));
+}
+
+async function homeDashboard() {
+  let profile = {};
+  try { profile = await api('/api/profile'); } catch {}
+  const displayName = String(profile.name || profile.email?.split('@')[0] || 'there');
+  const section = (label, ...children) => h('section', { class: 'home-section' },
+    h('div', { class: 'section-heading' }, h('h2', {}, label)), ...children);
+
+  const hero = h('section', { class: 'home-hero' },
+    h('div', { class: 'hero-copy' },
+      h('span', { class: 'eyebrow' }, 'YOUR FOOD, YOUR RULES'),
+      h('h1', {}, `Welcome, ${displayName}!`),
+      h('p', {}, 'Discover food you love, find nearby restaurants and let your personal Genie help you choose.'),
+      h('div', { class: 'hero-actions' },
+        btn('Ask Genie →', () => { location.hash = '#genie'; }, 'go'),
+        btn('Explore food', () => { location.hash = '#explore'; }, 'secondary-btn')
+      )
+    ),
+    h('div', { class: 'hero-art' },
+      h('div', { class: 'food-orbit orbit-one' }, '🍜'),
+      h('div', { class: 'food-orbit orbit-two' }, '🍕'),
+      h('div', { class: 'food-orbit orbit-three' }, '🥗'),
+      h('div', { class: 'food-center' }, '🍽️')
+    )
+  );
+
+  const categories = [
+    ['🥘', 'North Indian'],
+    ['🍜', 'Chinese'],
+    ['🍛', 'South Indian'],
+    ['🍚', 'Biryani'],
+    ['🍰', 'Desserts'],
+    ['🥗', 'Healthy']
+  ];
+
+  const categoryCards = h('div', { class: 'category-grid' },
+    categories.map(([emoji, cuisine]) => {
+      const tile = btn(`${emoji}  ${cuisine}`, () => showCuisine(cuisine), 'category-tile');
+      return tile;
+    })
+  );
+
+  const picks = await recoBox();
+  const nearby = await finder('Popular nearby');
+
+  return [
+    hero,
+    section('Explore by category', categoryCards),
+    section('Quick picks for you', picks),
+    section('Popular nearby', ...nearby)
+  ];
+}
+
 const pages = {
-  dashboard: async () => [title('What are you craving today?'), h('p', {}, h('a', { href: '#genie' }, 'Tell Genie →')), await recoBox(), await finder('Restaurants near you')],
+  dashboard: async () => await homeDashboard(),
   genie, explore: async () => [title('Explore food', 'Dishes that fit your diet and allergens'), await dishFinder(), await finder('Restaurants nearby')],
    categories: () => finder('Categories'),
   restaurants: () => finder('Restaurants'),
@@ -249,7 +317,7 @@ const pages = {
       invite && open && card(h('b', {}, 'Invite link'), h('small', {}, `${location.origin}/#join/${invite}`)),
       g.members.map(m => card(h('b', {}, `${m.name}${m.is_you ? ' (you)' : ''}${m.is_host ? ' · host' : ''}`), m.items.map(i => h('div', {}, `${i.quantity} × ${i.name} — ₹${i.quantity * i.unit_price}`, open && m.is_you && [' ', btn('−', act('items', { dish_id: i.dish_id, quantity: -1 }))])), h('small', {}, `Items ₹${m.subtotal} · owes ₹${m.owes}`))),
       card(h('small', {}, `Items ₹${g.subtotal} · Delivery ₹${g.delivery_fee}`), h('b', {}, `Group total ₹${g.total}`)),
-      open && [h('h3', {}, 'Add to your items (only dishes that suit you are shown)'), h('div', { class: 'grid' }, menu.dishes.map(d => card(h('b', {}, d.name), h('small', {}, `₹${d.price}`), btn('Add', act('items', { dish_id: d.id, quantity: 1 }), 'go'))))],
+      open && [h('h3', {}, 'Add to your items (only dishes that suit you are shown)'), h('div', { class: 'grid' }, menu.dishes.map(d => card(h('img', { src: foodPhoto(d), alt: d.name, class: 'dish-photo', loading: 'lazy' }), h('b', {}, d.name), h('small', {}, `₹${d.price}`), btn('Add', act('items', { dish_id: d.id, quantity: 1 }), 'go'))))],
       open && (g.is_host ? [btn('Review and order', async () => { const p = await api(`/api/groups/${gid}/preview`, {}); $('#main').append(groupPreview(gid, p)); }, 'go'), ' ', btn('Close group', act('close'))] : btn('Leave group', async () => { await api(`/api/groups/${gid}/leave`, {}); location.hash = '#dashboard'; }))];
   },
   notifications: async () => { const n = await api('/api/notifications'); return [title('Notifications', 'Built from your real order status'), n.length ? n.map(x => card(h('b', {}, x.message), h('small', {}, new Date(x.created_at).toLocaleString()), h('a', { href: `#order/${x.order_id}` }, 'View order'))) : card('No notifications yet.')]; },
